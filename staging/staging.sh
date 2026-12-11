@@ -112,6 +112,11 @@ cmd_changed() {
     changed=$(git diff --no-renames --name-only "$base"...HEAD) || return
   fi
   [[ -n $changed ]] || return 0
+  while IFS= read -r file; do
+    case $file in
+    apps/media/jobs/*) printf 'warning: staging does not deploy standalone media Job manifests: %s\n' "$file" >&2 ;;
+    esac
+  done <<<"$changed"
   for file in $(app_manifests); do
     app=$(yq '.metadata.name' "$file") || return
     [[ -z ${SKIP[$app]:-} ]] || continue
@@ -143,9 +148,9 @@ serve_worktree() {
   local tree gateway service port
   mkdir -p .amp/in/orb-backup
   SNAPSHOT_DIR=$(mktemp -d "$ROOT/.amp/in/orb-backup/staging.XXXXXXXX")
-  # A separate index includes tracked edits without changing the real index.
+  # Start empty so paths removed from the real index cannot survive in the snapshot.
   # An orphan snapshot excludes git history, credentials and untracked files.
-  GIT_INDEX_FILE=$SNAPSHOT_DIR/index git read-tree HEAD
+  GIT_INDEX_FILE=$SNAPSHOT_DIR/index git read-tree --empty
   git ls-files -z | GIT_INDEX_FILE=$SNAPSHOT_DIR/index git update-index --add --remove -z --stdin
   tree=$(GIT_INDEX_FILE=$SNAPSHOT_DIR/index git write-tree)
   REVISION=$(git -c user.name=Staging -c user.email=staging@example.invalid commit-tree "$tree" -m 'Staging worktree snapshot')
@@ -365,9 +370,13 @@ apply_app() {
 # One line per app: sync status, health, and the first error condition.
 app_status() {
   k -n argo-cd get application "$1" -o json | jq -r '
-    # A reused cluster can still report the previous source as Synced.
+    # Argo CD omits empty/default Helm fields in comparedTo. Preserve inline
+    # values as-is, including false values inside valuesObject.
+    def helm_inputs: (.helm // {})
+      | with_entries(select(.value != null and .value != false and .value != "" and .value != []))
+      | del(.parameters[]? | select(.forceString == false) | .forceString);
     def sources: (if (.sources | length) > 0 then .sources else [.source] end)
-      | map([.repoURL, .targetRevision, .path, .chart, .ref]);
+      | map([.repoURL, .targetRevision, .path, .chart, .ref, helm_inputs]);
     ((.spec | sources) == (.status.sync.comparedTo | sources)) as $current
   | [
     (if $current then .status.sync.status else "Unknown" end) // "Unknown",
@@ -456,7 +465,7 @@ cmd_test() {
   if [[ ${1:-} == --changed ]]; then
     changed=$(cmd_changed "${2:?usage: staging.sh test --changed BASE_REF}" | sort -u)
     if [[ -z $changed ]]; then
-      echo "No apps changed; nothing to stage."
+      echo "No deployable apps selected."
       return
     fi
     mapfile -t apps <<<"$changed"

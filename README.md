@@ -115,7 +115,8 @@ the reason for each is `RENDER_ONLY` in `staging/staging.sh`. A fresh run
 catches startup and manifest failures, but can't validate upgrades against
 existing data, secret contents in 1Password, NAS access, VPN connectivity,
 or Pi-specific hardware. Deleted apps and production pruning are outside the
-check.
+check. The check warns about changes to standalone Jobs under `apps/media/jobs/`
+without deploying them.
 
 Run it locally with Docker, Bash 4.4+ and the mise tools. Argo CD pulls Git
 sources from GitHub in this mode, so push your branch first. Delete the local
