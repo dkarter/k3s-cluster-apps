@@ -292,6 +292,20 @@ tasks:
         exit 2
       fi
 
+  staging:test:
+    desc: Deploys apps to a throwaway local K3s cluster and waits for them to become healthy
+    summary: |
+      Deploys apps to a throwaway K3s cluster in Docker and waits for them to
+      become Synced and Healthy. Argo CD pulls the current commit from GitHub,
+      so push it first. The cluster stays up for inspection until staging:down.
+
+      Usage: task staging:test -- APP... | --changed BASE_REF
+    cmd: staging/staging.sh test {{.CLI_ARGS}}
+
+  staging:down:
+    desc: Deletes the local staging cluster
+    cmd: staging/staging.sh down
+
   qb:check:vpn:
     desc: Checks if QB is routed through the VPN
     silent: true

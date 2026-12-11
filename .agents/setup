@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v mise >/dev/null; then
+  curl --compressed -fsSL https://mise.run | sh
+fi
+
+echo 'Installing the staging toolchain'
+mise trust --quiet
+mise install --locked helm jq k3d kubectl yq task hk

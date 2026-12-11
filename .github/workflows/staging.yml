@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: Staging
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy changed apps
+    # Arm64 like the Raspberry Pis, so images without arm64 builds fail here.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install tools
+        uses: jdx/mise-action@v4.3.0
+        with:
+          install: true
+          install_args: helm yq jq k3d kubectl hk
+
+      - name: Deploy changed apps to a staging cluster
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+          STAGING_REVISION: ${{ github.event.pull_request.head.sha }}
+          STAGING_REPO_URL: ${{ github.event.pull_request.head.repo.clone_url }}
+        run: staging/staging.sh test --changed "$BASE_REF"
+
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: staging-diagnostics
+          path: tmp/staging
+          if-no-files-found: ignore
