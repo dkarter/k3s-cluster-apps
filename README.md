@@ -90,6 +90,65 @@ task gh:prs:list
 task gh:automerge:renovate
 ```
 
+## Staging
+
+The **Staging** PR check creates a throwaway K3s cluster on a GitHub Actions
+arm64 runner, like the Pis. Argo CD reads the PR commit and checks whether
+changed apps become Synced and Healthy. A failed app check prints unhealthy
+resources, events and pod logs, and uploads details as `staging-diagnostics`.
+The check reports results on the PR; make **Deploy changed apps** required in
+GitHub before relying on staging to block merges.
+
+Staging stands in for what only production has:
+
+- 1Password: a fake secret store fills every field with the same dummy
+  value. Fields that need another format have overrides in
+  `staging/staging.sh`.
+- Longhorn and the NAS: volumes live on the node's disk under the same
+  storage class names, and `staging/fixtures/media/` stubs the media volumes.
+- MetalLB: staging installs its CRDs but uses K3s's built-in load balancer.
+  It does not allocate addresses from the MetalLB pools.
+
+Apps that need real credentials or hardware, such as Tailscale, Cloudflare
+Tunnel and Longhorn, are only rendered by Argo CD, not deployed. The list and
+the reason for each is `RENDER_ONLY` in `staging/staging.sh`. A fresh run
+catches startup and manifest failures, but can't validate upgrades against
+existing data, secret contents in 1Password, NAS access, VPN connectivity,
+or Pi-specific hardware. Deleted apps and production pruning are outside the
+check. The check warns about changes to standalone Jobs under `apps/media/jobs/`
+without deploying them.
+
+Run it locally with Docker, Bash 4.4+ and the mise tools. Argo CD pulls Git
+sources from GitHub in this mode, so push your branch first. Delete the local
+cluster between runs when you want a clean install.
+
+```bash
+task staging:test -- linkding radarr   # deploy these apps
+task staging:test -- --changed origin/main
+task staging:down
+```
+
+In an **Amp orb**, test your working tree without pushing:
+
+```bash
+staging/orb.sh test linkding
+staging/orb.sh test --changed origin/main
+staging/orb.sh down
+```
+
+The orb command starts Docker on demand and gives Argo CD a temporary snapshot
+of tracked files, including uncommitted changes. For new files, use `git add -N`
+or stage them first. The snapshot service is private to the Docker network and
+stops when the command ends. The cluster stays available for inspection until
+you delete it. The orb uses its native architecture; the PR check covers arm64.
+
+Repeat orb runs reuse the platform when its bootstrap inputs match and its
+controllers and core CRDs are ready. Each run still deploys the selected apps
+from the latest snapshot. Use `staging/orb.sh down` before testing a clean install.
+
+Staging currently pins `rancher/k3s:v1.37.3-k3s1`. Set `STAGING_K3S_IMAGE` to
+override it, and recreate the cluster when changing versions.
+
 ## TODO
 
 - [x] move onepassword-connect to be managed by ArgoCD
