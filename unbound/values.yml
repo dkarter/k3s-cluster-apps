@@ -4,7 +4,7 @@ dns_port: &dns_port 53
 controllers:
   main:
     strategy: RollingUpdate
-    replicas: 2 # High availability
+    replicas: 0
 
     containers:
       app:

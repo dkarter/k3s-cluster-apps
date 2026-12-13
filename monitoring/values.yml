@@ -174,8 +174,6 @@ grafana:
     infrastructure:
       cloudflare-tunnel:
         url: https://raw.githubusercontent.com/dkarter/k3s-cluster-apps/refs/heads/main/monitoring/dashboards/cloudflared.json
-      unbound:
-        url: https://raw.githubusercontent.com/dkarter/k3s-cluster-apps/refs/heads/main/monitoring/dashboards/unbound.json
       # Adapted for K3s/Traefik v2.11 from Traefik Labs' official Kubernetes dashboard revision 9.
       # https://grafana.com/grafana/dashboards/17347?tab=revisions
       traefik:

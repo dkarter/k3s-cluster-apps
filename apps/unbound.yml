@@ -3,6 +3,8 @@ apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: unbound
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
   destination:
     server: 'https://kubernetes.default.svc'
@@ -20,73 +22,6 @@ spec:
         releaseName: unbound
         valueFiles:
           - $values/unbound/values.yml
-
-    - chart: prometheus-blackbox-exporter
-      repoURL: https://prometheus-community.github.io/helm-charts
-      targetRevision: 12.1.1
-      helm:
-        releaseName: unbound
-        valuesObject:
-          fullnameOverride: unbound-dns-probe
-          affinity:
-            podAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                - labelSelector:
-                    matchLabels:
-                      app.kubernetes.io/name: blocky
-                      app.kubernetes.io/controller: main
-                  namespaces: [blocky]
-                  topologyKey: kubernetes.io/hostname
-          resources:
-            requests:
-              cpu: 10m
-              memory: 24Mi
-            limits:
-              memory: 64Mi
-          config:
-            modules:
-              http_2xx: null
-              dns_udp: &dns_module
-                prober: dns
-                timeout: 4s
-                dns: &dns_query
-                  preferred_ip_protocol: ip4
-                  ip_protocol_fallback: false
-                  transport_protocol: udp
-                  query_name: example.org.
-                  query_type: A
-                  validate_answer_rrs:
-                    fail_if_none_matches_regexp:
-                      - '\sIN\s+A\s'
-              dns_tcp:
-                <<: *dns_module
-                dns:
-                  <<: *dns_query
-                  transport_protocol: tcp
-          serviceMonitor:
-            enabled: true
-            defaults:
-              interval: 30s
-              scrapeTimeout: 5s
-            targets:
-              - name: unbound-udp
-                module: dns_udp
-                url: unbound.unbound.svc.cluster.local.:53
-                additionalRelabeling:
-                  - targetLabel: dns_probe
-                    replacement: unbound-udp
-              - name: unbound-tcp
-                module: dns_tcp
-                url: unbound.unbound.svc.cluster.local.:53
-                additionalRelabeling:
-                  - targetLabel: dns_probe
-                    replacement: unbound-tcp
-              - name: blocky-udp
-                module: dns_udp
-                url: blocky-app.blocky.svc.cluster.local.:53
-                additionalRelabeling:
-                  - targetLabel: dns_probe
-                    replacement: blocky-udp
 
   project: default
 
