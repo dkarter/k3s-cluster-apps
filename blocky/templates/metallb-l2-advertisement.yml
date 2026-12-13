@@ -10,3 +10,5 @@ spec:
   nodeSelectors:
     - matchLabels:
         kubernetes.io/hostname: k3s2
+    - matchLabels:
+        kubernetes.io/hostname: k3s4
