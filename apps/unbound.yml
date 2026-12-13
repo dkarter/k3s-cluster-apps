@@ -1,4 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/argoproj.io/application_v1alpha1.json
+# The parent app does not auto-prune Applications. Keep this empty app so Argo
+# CD prunes the former Unbound resources without changing the parent's policy.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -10,18 +12,12 @@ spec:
     server: 'https://kubernetes.default.svc'
     namespace: unbound
 
-  sources:
-    - repoURL: 'https://github.com/dkarter/k3s-cluster-apps.git'
-      targetRevision: HEAD
-      ref: values
-
-    - chart: app-template
-      repoURL: https://bjw-s-labs.github.io/helm-charts
-      targetRevision: 5.1.0
-      helm:
-        releaseName: unbound
-        valueFiles:
-          - $values/unbound/values.yml
+  source:
+    repoURL: 'https://github.com/dkarter/k3s-cluster-apps.git'
+    targetRevision: HEAD
+    path: .
+    directory:
+      exclude: '*'
 
   project: default
 
@@ -29,5 +25,4 @@ spec:
     automated:
       prune: true
       selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
+      allowEmpty: true
