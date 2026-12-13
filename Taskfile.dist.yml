@@ -154,6 +154,19 @@ tasks:
 
       echo "Registered age recipient $new_recipient in $config_file"
 
+  k3s:refresh-kubeconfig:
+    desc: Refreshes the local k3s client certificate and key over SSH
+    summary: |
+      Fetches the current admin credentials from the k3s0 SSH host and updates
+      the user referenced by the existing k3s context. The API address and
+      context settings are preserved. Any other context that uses the same user
+      will also use the refreshed credentials.
+
+      Uses ~/.kube/config unless KUBECONFIG points to a single file.
+    dir: '{{.USER_WORKING_DIR}}'
+    silent: true
+    cmd: mise exec yq -- bash "{{.ROOT_DIR}}/taskfiles/k3s-refresh-kubeconfig.sh"
+
   longhorn:open:
     desc: Opens ArgoCD
     cmd: open https://longhorn.k3s.pro
