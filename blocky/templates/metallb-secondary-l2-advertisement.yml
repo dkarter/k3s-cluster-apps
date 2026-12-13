@@ -9,4 +9,6 @@ spec:
     - blocky-secondary
   nodeSelectors:
     - matchLabels:
+        kubernetes.io/hostname: k3s3
+    - matchLabels:
         kubernetes.io/hostname: k3s4
