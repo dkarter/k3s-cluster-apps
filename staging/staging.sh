@@ -319,7 +319,16 @@ install_external_secrets() {
   if [[ $(k -n external-secrets get deployment external-secrets-webhook -o jsonpath='{.status.readyReplicas}') != 1 ]]; then
     k -n external-secrets rollout restart deployment external-secrets-webhook >/dev/null
   fi
-  k -n external-secrets rollout status deployment -l app.kubernetes.io/instance=external-secrets --timeout 10m >/dev/null
+  # Share the deadline with the certificate wait, like the helm --wait it replaces.
+  until k -n external-secrets get deployment -l app.kubernetes.io/instance=external-secrets -o json |
+    jq -e '(.items | length > 0) and all(.items[];
+      .status.observedGeneration == .metadata.generation and
+      (.status.readyReplicas // 0) == .spec.replicas and
+      (.status.updatedReplicas // 0) == .spec.replicas and
+      (.status.replicas // 0) == .spec.replicas)' >/dev/null; do
+    ((SECONDS < deadline)) || die 'External Secrets did not become ready'
+    sleep 1
+  done
 }
 
 install_metallb_crds() {
