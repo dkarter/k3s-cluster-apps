@@ -178,12 +178,19 @@ serve_worktree() {
 }
 
 cmd_up() {
+  start_platform
+  deploy_apps monitoring-crds
+}
+
+# Creates the cluster and installs Argo CD, External Secrets and MetalLB CRDs.
+start_platform() {
   local platform_key
   if ! k3d cluster get "$CLUSTER" >/dev/null 2>&1; then
     log "Creating cluster $CLUSTER ($K3S_IMAGE)"
     # The worker mimics a production media node so node rules match: it has
     # the media label and the k3s2 hostname, and it is not a control plane.
-    k3d cluster create "$CLUSTER" --image "$K3S_IMAGE" --agents 1 --wait --timeout 3m \
+    # With one server, k3d's API load balancer only adds startup time.
+    k3d cluster create "$CLUSTER" --image "$K3S_IMAGE" --agents 1 --no-lb --wait --timeout 3m \
       --kubeconfig-update-default=false --kubeconfig-switch-context=false \
       --k3s-node-label 'media=true@agent:0' \
       --k3s-node-label 'kubernetes.io/hostname=k3s2@agent:0'
@@ -198,8 +205,8 @@ cmd_up() {
     platform_key=$(
       {
         declare -f install_platform install_argocd install_external_secrets install_metallb_crds
-        git hash-object --no-filters apps/{argo-cd,external-secrets,metallb,monitoring-crds}.yml \
-          monitoring/crds-values.yml staging/fixtures/storage/*.yml
+        git hash-object --no-filters apps/{argo-cd,external-secrets,metallb}.yml \
+          staging/fixtures/storage/*.yml
       } | git hash-object --stdin
     )
     if [[ $(k -n argo-cd get configmap staging-platform --ignore-not-found -o jsonpath='{.data.key}') == "$platform_key" ]] && platform_ready; then
@@ -226,8 +233,7 @@ platform_ready() {
         (.status.updatedReplicas // 0) == .spec.replicas)' >/dev/null || return 1
   done
   k wait --for=condition=Established --timeout=0s \
-    crd/externalsecrets.external-secrets.io crd/ipaddresspools.metallb.io \
-    crd/servicemonitors.monitoring.coreos.com >/dev/null 2>&1
+    crd/externalsecrets.external-secrets.io crd/ipaddresspools.metallb.io >/dev/null 2>&1
 }
 
 install_platform() {
@@ -257,7 +263,6 @@ install_platform() {
   ((failed == 0)) || die 'staging platform setup failed'
 
   sync_fake_secrets
-  deploy_apps monitoring-crds
 }
 
 install_argocd() {
@@ -284,7 +289,7 @@ configs:
         return {status = "Healthy"}
       end
       return {status = "Progressing", message = "Waiting for the ingress controller to assign an address"}
-    resource.customizations.health._Service: |
+    resource.customizations.health.Service: |
       if obj.spec.type ~= "LoadBalancer" then
         return {status = "Healthy"}
       end
@@ -361,7 +366,7 @@ apply_app() {
     | .metadata.namespace = "argo-cd"
     | .spec.destination.server = "https://kubernetes.default.svc"
     | del(.spec.destination.name)
-    | .spec.syncPolicy.retry = {"limit": 20, "backoff": {"duration": "10s", "factor": 2, "maxDuration": "1m"}}
+    | .spec.syncPolicy.retry = {"limit": 150, "backoff": {"duration": "5s", "factor": 1, "maxDuration": "5s"}}
     | with(select(strenv(RENDER_ONLY) == "1"); del(.spec.syncPolicy.automated))
     | with(select(strenv(RENDER_ONLY) != "1"); .spec.syncPolicy.automated.enabled = true)
   ' "$file" | k apply -f - >/dev/null
@@ -387,9 +392,10 @@ app_status() {
 }
 
 deploy_apps() {
-  local app sync health error deadline failed=()
+  local app sync health error deadline refresh_at failed=()
   local -A pending=()
   for app in "$@"; do
+    [[ -z ${pending[$app]:-} ]] || continue
     if [[ -n ${RENDER_ONLY[$app]:-} ]]; then
       log "Rendering $app only: ${RENDER_ONLY[$app]}"
     else
@@ -400,8 +406,9 @@ deploy_apps() {
   done
 
   deadline=$((SECONDS + TIMEOUT))
+  refresh_at=$((SECONDS + 10))
   while ((${#pending[@]} > 0 && SECONDS < deadline)); do
-    sleep 10
+    sleep 2
     sync_fake_secrets
     for app in "${!pending[@]}"; do
       IFS=$'\t' read -r sync health error < <(app_status "$app")
@@ -415,6 +422,8 @@ deploy_apps() {
       unset "pending[$app]"
     done
     # Argo CD can keep a stale health status after CRDs change; refresh it.
+    ((SECONDS >= refresh_at)) || continue
+    refresh_at=$((SECONDS + 10))
     for app in "${!pending[@]}"; do
       k -n argo-cd annotate application "$app" --overwrite argocd.argoproj.io/refresh=normal >/dev/null
     done
@@ -488,9 +497,10 @@ cmd_test() {
     fi
   done
 
-  cmd_up
-  ((${#deps[@]} == 0)) || deploy_apps "${deps[@]}"
-  deploy_apps "${apps[@]}"
+  start_platform
+  # Deploy dependencies with the apps. Argo CD retries a sync that needs CRDs
+  # or webhooks a dependency has not installed yet.
+  deploy_apps monitoring-crds "${deps[@]}" "${apps[@]}"
 }
 
 cmd_down() { k3d cluster delete "$CLUSTER"; }
