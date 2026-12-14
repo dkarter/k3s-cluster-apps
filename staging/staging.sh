@@ -307,7 +307,19 @@ install_external_secrets() {
   log "Installing External Secrets $(chart_version apps/external-secrets.yml external-secrets)"
   helm upgrade --install external-secrets external-secrets --kube-context "$CONTEXT" \
     --repo https://charts.external-secrets.io --version "$(chart_version apps/external-secrets.yml external-secrets)" \
-    --namespace external-secrets --create-namespace --wait --timeout 10m >/dev/null
+    --namespace external-secrets --create-namespace >/dev/null
+  # The webhook pod starts before the cert controller fills its certificate
+  # Secret, and the kubelet can take over a minute to refresh the mounted copy.
+  # Once the certificate exists, a restarted pod mounts it immediately.
+  local deadline=$((SECONDS + 600))
+  until [[ -n $(k -n external-secrets get secret external-secrets-webhook -o jsonpath='{.data.tls\.crt}') ]]; do
+    ((SECONDS < deadline)) || die 'External Secrets did not create its webhook certificate'
+    sleep 1
+  done
+  if [[ $(k -n external-secrets get deployment external-secrets-webhook -o jsonpath='{.status.readyReplicas}') != 1 ]]; then
+    k -n external-secrets rollout restart deployment external-secrets-webhook >/dev/null
+  fi
+  k -n external-secrets rollout status deployment -l app.kubernetes.io/instance=external-secrets --timeout 10m >/dev/null
 }
 
 install_metallb_crds() {
