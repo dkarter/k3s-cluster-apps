@@ -20,6 +20,12 @@
       "enabled": false
     },
     {
+      "description": "mise.lock pins erlang precompiled for ubuntu-24.04; 26.04 runners break `mise install --locked`",
+      "matchDatasources": ["github-runners"],
+      "matchPackageNames": ["ubuntu"],
+      "allowedVersions": "<26"
+    },
+    {
       "matchPackageNames": [
         "ghcr.io/hotio/bazarr",
         "ghcr.io/hotio/jellyserr",

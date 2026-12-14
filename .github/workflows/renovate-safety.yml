@@ -20,7 +20,7 @@ env:
 
 jobs:
   discover:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04 # mise.lock erlang entry is built for ubuntu-24.04; 26.04 breaks `mise install --locked`
     permissions:
       pull-requests: read
     outputs:
@@ -58,7 +58,7 @@ jobs:
     concurrency:
       group: renovate-safety-${{ matrix.pr.number }}
       cancel-in-progress: false
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04 # mise.lock erlang entry is built for ubuntu-24.04; 26.04 breaks `mise install --locked`
     timeout-minutes: 180
     permissions:
       contents: write
