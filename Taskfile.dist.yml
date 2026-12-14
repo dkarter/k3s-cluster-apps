@@ -90,7 +90,7 @@ tasks:
     dir: '{{.ROOT_DIR}}'
     summary: |
       Generates the fnox age identity at ~/.config/fnox/age.txt and adds its
-      public recipient to fnox.toml.
+      public recipient to fnox.toml and fnox.grafana.toml.
 
       Refuses to replace an existing identity unless invoked with:
       task fnox:age-key -- -f
@@ -109,18 +109,20 @@ tasks:
 
       key_dir="${FNOX_CONFIG_DIR:-$HOME/.config/fnox}"
       key_file="$key_dir/age.txt"
-      config_file="$PWD/fnox.toml"
+      config_files="fnox.toml fnox.grafana.toml"
 
       if [ -e "$key_file" ] && [ "$force" != "true" ]; then
         echo "An age identity already exists at $key_file; pass -- -f to replace it." >&2
         exit 1
       fi
 
-      age_secret_count="$(yq -p toml -o json '[.secrets[]? | select(.provider == "age")] | length' "$config_file")"
-      if [ ! -e "$key_file" ] && [ "$age_secret_count" != "0" ]; then
-        echo "Encrypted age secrets already exist; an authorized computer must add and re-encrypt for this recipient." >&2
-        exit 1
-      fi
+      for config_file in $config_files; do
+        age_secret_count="$(yq -p toml -o json '[.secrets[]? | select(.provider == "age")] | length' "$config_file")"
+        if [ ! -e "$key_file" ] && [ "$age_secret_count" != "0" ]; then
+          echo "Encrypted age secrets already exist; an authorized computer must add and re-encrypt for this recipient." >&2
+          exit 1
+        fi
+      done
 
       mkdir -p "$key_dir"
       chmod 700 "$key_dir"
@@ -130,29 +132,55 @@ tasks:
         old_recipient="$(age-keygen -y "$key_file")"
       fi
 
+      new_key_file=""
+      backup_dir=""
+      restore_config=false
+      cleanup() {
+        if [ "$restore_config" = "true" ]; then
+          for config_file in $config_files; do
+            cp "$backup_dir/$config_file" "$config_file"
+          done
+        fi
+        if [ -n "$new_key_file" ] && [ -e "$new_key_file" ]; then
+          unlink "$new_key_file"
+        fi
+        if [ -n "$backup_dir" ]; then
+          for config_file in $config_files; do
+            if [ -e "$backup_dir/$config_file" ]; then
+              unlink "$backup_dir/$config_file"
+            fi
+          done
+          rmdir "$backup_dir"
+        fi
+      }
+      trap cleanup EXIT
+
       new_key_file="$(mktemp "$key_dir/.age.txt.XXXXXX")"
       chmod 600 "$new_key_file"
       age-keygen > "$new_key_file" 2>/dev/null
       new_recipient="$(age-keygen -y "$new_key_file")"
-      original_config="$(cat "$config_file")"
+      backup_dir="$(mktemp -d "$key_dir/.age-configs.XXXXXX")"
+      for config_file in $config_files; do
+        cp "$config_file" "$backup_dir/$config_file"
+      done
       restore_config=true
-      trap 'if [ "$restore_config" = "true" ]; then printf "%s\n" "$original_config" > "$config_file"; fi; if [ -n "$new_key_file" ] && [ -e "$new_key_file" ]; then unlink "$new_key_file"; fi' EXIT
 
-      OLD_RECIPIENT="$old_recipient" NEW_RECIPIENT="$new_recipient" \
-        yq -p toml -o toml -i \
-        '.providers.age.recipients = ([.providers.age.recipients[] | select(. != strenv(OLD_RECIPIENT))] + [strenv(NEW_RECIPIENT)] | unique)' \
-        "$config_file"
+      for config_file in $config_files; do
+        OLD_RECIPIENT="$old_recipient" NEW_RECIPIENT="$new_recipient" \
+          yq -p toml -o toml -i \
+          '.providers.age.recipients = ([.providers.age.recipients[] | select(. != strenv(OLD_RECIPIENT))] + [strenv(NEW_RECIPIENT)] | unique)' \
+          "$config_file"
 
-      if [ -n "$old_recipient" ]; then
-        fnox --config "$config_file" --no-daemon reencrypt --force --provider age
-      fi
+        if [ -n "$old_recipient" ]; then
+          fnox --config "$PWD/$config_file" --no-daemon reencrypt --force --provider age
+        fi
+      done
 
       mv -f "$new_key_file" "$key_file"
       new_key_file=""
       restore_config=false
-      trap - EXIT
 
-      echo "Registered age recipient $new_recipient in $config_file"
+      echo "Registered age recipient $new_recipient in $config_files"
 
   k3s:refresh-kubeconfig:
     desc: Refreshes the local k3s client certificate and key over SSH
@@ -260,6 +288,13 @@ tasks:
       - elixir test/validator_checks_test.exs
       - elixir test/schema_validator_test.exs
       - elixir test/helm_external_secret_validator_test.exs
+
+  test:renovate:
+    desc: Tests Renovate authentication and safety gates without credentials or network calls
+    silent: true
+    cmds:
+      - bun test test/renovate_runner.test.cjs
+      - python3 -B -m unittest discover -s test -p renovate_safety_test.py
 
   validate:file:
     desc: Validates a single YAML or JSON file against its defined schema

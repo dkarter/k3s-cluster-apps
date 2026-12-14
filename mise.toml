@@ -4,7 +4,7 @@ HK_HIDE_WHEN_DONE = "1"
 [tools]
 dprint = "latest"
 elixir = "1.19.5-otp-28"
-erlang = "28"
+erlang = { version = "28", precompiled_os = "ubuntu-24.04" }
 helm = "latest"
 jq = "latest"
 "pipx:check-jsonschema" = "0.37.1"

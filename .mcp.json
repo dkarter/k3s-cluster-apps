@@ -5,7 +5,7 @@
       "command": "fnox",
       "args": [
         "--config",
-        "${CLAUDE_PROJECT_DIR}/fnox.toml",
+        "${CLAUDE_PROJECT_DIR}/fnox.grafana.toml",
         "exec",
         "--replace",
         "--",

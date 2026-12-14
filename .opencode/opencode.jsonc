@@ -13,6 +13,8 @@
         "type": "local",
         "command": [
           "fnox",
+          "--config",
+          "./fnox.grafana.toml",
           "exec",
           "--replace",
           "--",

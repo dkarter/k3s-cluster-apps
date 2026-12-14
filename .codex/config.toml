@@ -1,6 +1,8 @@
 [mcp_servers.grafana]
 command = "fnox"
 args = [
+  "--config",
+  "./fnox.grafana.toml",
   "exec",
   "--replace",
   "--",
