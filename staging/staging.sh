@@ -28,7 +28,7 @@ cd "$ROOT"
 PROD_REPO_URL=https://github.com/dkarter/k3s-cluster-apps.git
 CLUSTER=${STAGING_CLUSTER:-k3s-staging}
 CONTEXT=k3d-$CLUSTER
-K3S_IMAGE=${STAGING_K3S_IMAGE:-rancher/k3s:v1.37.3-k3s1}
+K3S_IMAGE=${STAGING_K3S_IMAGE:-rancher/k3s:v1.31.4-k3s1}
 TIMEOUT=${STAGING_TIMEOUT:-600}
 OUT=${STAGING_OUT:-$ROOT/tmp/staging}
 REPO_URL=${STAGING_REPO_URL:-$PROD_REPO_URL}
@@ -178,13 +178,18 @@ serve_worktree() {
 }
 
 cmd_up() {
-  local platform_key
-  if ! k3d cluster get "$CLUSTER" >/dev/null 2>&1; then
+  local platform_key current_image
+  if k3d cluster get "$CLUSTER" >/dev/null 2>&1; then
+    current_image=$(docker inspect --format '{{.Config.Image}}' "k3d-$CLUSTER-server-0")
+    [[ $current_image == "$K3S_IMAGE" ]] ||
+      die "Cluster $CLUSTER uses $current_image, expected $K3S_IMAGE. Run staging/staging.sh down or choose another STAGING_CLUSTER."
+  else
     log "Creating cluster $CLUSTER ($K3S_IMAGE)"
     # The worker mimics a production media node so node rules match: it has
     # the media label and the k3s2 hostname, and it is not a control plane.
     k3d cluster create "$CLUSTER" --image "$K3S_IMAGE" --agents 1 --wait --timeout 3m \
       --kubeconfig-update-default=false --kubeconfig-switch-context=false \
+      --k3s-arg '--cluster-init@server:0' \
       --k3s-node-label 'media=true@agent:0' \
       --k3s-node-label 'kubernetes.io/hostname=k3s2@agent:0'
   fi

@@ -146,8 +146,16 @@ Repeat orb runs reuse the platform when its bootstrap inputs match and its
 controllers and core CRDs are ready. Each run still deploys the selected apps
 from the latest snapshot. Use `staging/orb.sh down` before testing a clean install.
 
-Staging currently pins `rancher/k3s:v1.37.3-k3s1`. Set `STAGING_K3S_IMAGE` to
-override it, and recreate the cluster when changing versions.
+Staging pins `rancher/k3s:v1.31.4-k3s1` to match the production API server
+(`k3s0`) and the worker it models (`k3s2`). Only `k3s6` runs `v1.31.5+k3s1`.
+Update the pin after production upgrades and keep `kubectl` within one minor
+version of the API server.
+
+Staging starts with one embedded etcd server like production. To test a target
+image, set `STAGING_K3S_IMAGE` and use a new `STAGING_CLUSTER` name or run
+`staging/orb.sh down` first. A fresh install tests app compatibility only.
+For an in-place upgrade or HA rehearsal, start from the default cluster and
+preserve its state while upgrading nodes or joining additional servers.
 
 ## TODO
 
