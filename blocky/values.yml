@@ -40,6 +40,19 @@ controllers:
               timeoutSeconds: 5
               failureThreshold: 3
           readiness: *probes
+          # Blocky connects to its query log database before serving. While the
+          # database is unreachable, one attempt can take over two minutes, so
+          # give startup 5 minutes before liveness can restart it.
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /metrics
+                port: *http_port
+              periodSeconds: 5
+              timeoutSeconds: 5
+              failureThreshold: 60
 
         resources:
           requests:
