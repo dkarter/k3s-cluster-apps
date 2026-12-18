@@ -17,26 +17,63 @@ defmodule ValuesSchemaAnnotationValidator do
       |> Enum.flat_map(&changed_chart_sources(&1, base_commit))
       |> Enum.flat_map(&value_schema_mismatches/1)
 
-    if mismatches == [] do
-      IO.puts("No stale Helm values schema annotations detected.")
-      System.halt(0)
-    else
-      IO.puts(
-        "Helm chart updates detected with stale yaml-language-server values schema annotations."
-      )
+    cond do
+      mismatches == [] ->
+        IO.puts("No stale Helm values schema annotations detected.")
+        System.halt(0)
 
-      IO.puts("")
-      IO.puts("Update these values schema annotations to match their chart targetRevision:")
+      "--fix" in System.argv() ->
+        Enum.each(mismatches, &fix/1)
+        System.halt(0)
 
-      Enum.each(mismatches, fn mismatch ->
+      true ->
         IO.puts(
-          "- #{mismatch.values_file}: #{mismatch.chart} annotation is #{mismatch.schema_version}, chart is #{mismatch.chart_version}"
+          "Helm chart updates detected with stale yaml-language-server values schema annotations."
         )
-      end)
 
-      System.halt(1)
+        IO.puts("")
+        IO.puts("Update these values schema annotations to match their chart targetRevision:")
+
+        Enum.each(mismatches, fn mismatch ->
+          IO.puts(
+            "- #{mismatch.values_file}: #{mismatch.chart} annotation is #{mismatch.schema_version}, chart is #{mismatch.chart_version}"
+          )
+        end)
+
+        System.halt(1)
     end
   end
+
+  # Rewrites only the chart version inside the schema annotation comment. The
+  # Renovate safety workflow runs this on untrusted PR files, so refuse paths
+  # that could leave the checkout, including through symlinks.
+  defp fix(%{values_file: file, chart: chart} = mismatch) do
+    parts = Path.split(file)
+
+    if Path.type(file) != :relative or ".." in parts or
+         Enum.any?(1..length(parts), &symlink?(Path.join(Enum.take(parts, &1)))) do
+      raise "refusing to edit #{file} outside the repository"
+    end
+
+    content = File.read!(file)
+    [line] = Regex.run(~r/^#\s*yaml-language-server:\s*\$schema=\S+.*$/m, content)
+
+    fixed =
+      String.replace(
+        line,
+        "#{chart}-#{mismatch.schema_version}/",
+        "#{chart}-#{mismatch.chart_version}/",
+        global: false
+      )
+
+    File.write!(file, String.replace(content, line, fixed, global: false))
+
+    IO.puts(
+      "- #{file}: #{chart} annotation #{mismatch.schema_version} -> #{mismatch.chart_version}"
+    )
+  end
+
+  defp symlink?(path), do: match?({:ok, %File.Stat{type: :symlink}}, File.lstat(path))
 
   defp changed_chart_sources(file, base_commit) do
     old_sources = ValidatorUtils.file_at_ref(base_commit, file) |> parse_chart_sources(file)
@@ -152,7 +189,7 @@ defmodule ValuesSchemaAnnotationValidator do
   end
 
   defp schema_url(content) do
-    case Regex.run(~r/yaml-language-server:\s*\$schema=([^\s]+)/, content) do
+    case Regex.run(~r/^#\s*yaml-language-server:\s*\$schema=([^\s]+)/m, content) do
       [_, url] -> url
       _ -> nil
     end

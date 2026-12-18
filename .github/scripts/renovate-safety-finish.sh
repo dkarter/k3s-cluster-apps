@@ -54,8 +54,13 @@ if [ "$verdict" != safe ]; then
   exit 1
 fi
 
-# A changed head is expected only if the agent pushed a fix; a later push during
-# CI invalidates this review. GitHub checks are tied to this exact head SHA.
+# A changed head is expected only if the repair step pushed a fix; a later push
+# during CI invalidates this review. GitHub checks are tied to this exact head SHA.
+# Repair commits use GITHUB_TOKEN, which starts no pull_request CI, so the repair
+# step dispatches CI on the branch instead. That run tests the branch alone, which
+# matches the merge result only when the branch already contains the base.
+branch=$(jq -r '.head.ref' <<<"$pr")
+contains_base=$(gh api "repos/$REPO/compare/$base...$head" --jq '.behind_by == 0')
 for attempt in $(seq 1 90); do
   current=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
   if [ "$(jq -r '.head.sha' <<<"$current")" != "$head" ] ||
@@ -68,9 +73,13 @@ for attempt in $(seq 1 90); do
     exit 0
   fi
 
-  runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=100")
+  runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&per_page=100")
   run=$(jq -c --arg sha "$head" --arg base "$base" --argjson number "$PR_NUMBER" \
-    '[.workflow_runs[] | select(.head_sha == $sha and any(.pull_requests[]; .number == $number and .base.sha == $base))] | sort_by(.created_at) | last // {}' <<<"$runs")
+    --arg branch "$branch" --argjson contains_base "$contains_base" \
+    '[.workflow_runs[] | select(.head_sha == $sha and
+      ((.event == "pull_request" and any(.pull_requests[]; .number == $number and .base.sha == $base)) or
+       (.event == "workflow_dispatch" and .head_branch == $branch and $contains_base)))] |
+      sort_by(.created_at) | last // {}' <<<"$runs")
   run_id=$(jq -r '.id // empty' <<<"$run")
   if [ -n "$run_id" ]; then
     jobs=$(gh api --paginate "repos/$REPO/actions/runs/$run_id/jobs?per_page=100" \

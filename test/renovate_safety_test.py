@@ -222,6 +222,8 @@ class FinishTest(unittest.TestCase):
         author="renovate[bot]",
         bot_login="renovate[bot]",
         expected_code=0,
+        ci_event="pull_request",
+        behind_by=0,
     ):
         # Execute the real shell gate with mocked GitHub calls; no remote writes.
         with tempfile.TemporaryDirectory() as directory:
@@ -232,6 +234,7 @@ class FinishTest(unittest.TestCase):
                     "user": {"login": author},
                     "head": {
                         "sha": "c" * 40 if changed_head else RESULT["reviewed_sha"],
+                        "ref": "renovate/example",
                         "repo": {"full_name": "example/repo"},
                     },
                     "base": {
@@ -243,6 +246,21 @@ class FinishTest(unittest.TestCase):
                     "draft": False,
                 },
                 "files": files,
+                "ci_run": {
+                    "id": 7,
+                    "event": ci_event,
+                    "head_sha": "a" * 40,
+                    "head_branch": "renovate/example",
+                    "pull_requests": (
+                        [{"number": 1, "base": {"sha": "b" * 40}}]
+                        if ci_event == "pull_request"
+                        else []
+                    ),
+                    "created_at": "2026-10-03T00:00:00Z",
+                    "status": "completed",
+                    "conclusion": "success",
+                },
+                "behind_by": behind_by,
             }
             (path / "fixture.json").write_text(json.dumps(fixture))
             gh = path / "gh"
@@ -266,11 +284,10 @@ if args[0] == "api":
         file = next(file for file in fixture["files"] if file["filename"] in endpoint)
         key = "old_content" if endpoint.endswith("b" * 40) else "new_content"
         print(file[key], end="")
+    elif "/compare/" in endpoint:
+        print(json.dumps(fixture["behind_by"] == 0))
     elif "/actions/workflows/" in endpoint:
-        print(json.dumps({"workflow_runs": [{"id": 7, "head_sha": "a" * 40,
-            "pull_requests": [{"number": 1, "base": {"sha": "b" * 40}}],
-            "created_at": "2026-10-03T00:00:00Z", "status": "completed",
-            "conclusion": "success"}]}))
+        print(json.dumps({"workflow_runs": [fixture["ci_run"]]}))
     elif "/actions/runs/7/jobs" in endpoint:
         for name in ["Validate", "CRD Schema Annotations", "Values Schema Annotations", "Validator Tests"]:
             print(json.dumps({"name": name, "conclusion": "success"}))
@@ -286,6 +303,9 @@ else:
     sys.exit("Unexpected gh command: " + str(args))
 """)
             gh.chmod(0o755)
+            # The gate polls CI 90 times; skip the waits.
+            (path / "sleep").write_text("#!/bin/sh\n")
+            (path / "sleep").chmod(0o755)
             env = dict(
                 os.environ,
                 PATH=f"{directory}:{os.environ['PATH']}",
@@ -313,6 +333,20 @@ else:
         calls, text = self.run_finish(copy.deepcopy(RESULT), [change(OLD_PIN, NEW_PIN)])
         self.assertTrue(any(call[:2] == ["pr", "merge"] for call in calls))
         self.assertIn("**Verdict:** safe", text)
+
+    def test_finish_accepts_dispatched_ci_only_when_branch_contains_base(self):
+        # Repair commits start no pull_request CI, so the repair dispatches CI.
+        calls, _ = self.run_finish(copy.deepcopy(RESULT), [], ci_event="workflow_dispatch")
+        self.assertTrue(any(call[:2] == ["pr", "merge"] for call in calls))
+        # A branch run behind main never tested the merge result.
+        calls, _ = self.run_finish(
+            copy.deepcopy(RESULT),
+            [],
+            ci_event="workflow_dispatch",
+            behind_by=1,
+            expected_code=1,
+        )
+        self.assertFalse(any(call[:2] == ["pr", "merge"] for call in calls))
 
     def test_finish_accepts_only_configured_self_hosted_bot(self):
         calls, _ = self.run_finish(

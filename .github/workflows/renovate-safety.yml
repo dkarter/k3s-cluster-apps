@@ -22,10 +22,17 @@ jobs:
   discover:
     runs-on: ubuntu-26.04
     permissions:
+      contents: read
+      issues: read
       pull-requests: read
     outputs:
       prs: ${{ steps.list.outputs.prs }}
     steps:
+      - name: Checkout trusted scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Find eligible Renovate PRs
         id: list
         env:
@@ -34,9 +41,21 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number || 0 }}
         shell: bash
         run: |
-          prs=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
-            | jq --arg bot "$RENOVATE_BOT_LOGIN" '.[] | select(.user.login == $bot and .base.ref == "main" and .head.repo.full_name == .base.repo.full_name and ([.labels[].name] | index("renovate-unsafe") | not)) | {number}' \
-            | jq -sc --argjson requested "$PR_NUMBER" '[.[] | select($requested == 0 or .number == $requested)]')
+          # Assign first so a failed listing fails the step instead of reviewing nothing.
+          list=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" |
+            jq -c --arg bot "$RENOVATE_BOT_LOGIN" '.[] | select(.user.login == $bot and .base.ref == "main" and .head.repo.full_name == .base.repo.full_name) | {number, labeled: ([.labels[].name] | index("renovate-unsafe") != null)}')
+          prs='[]'
+          while read -r pr; do
+            [ -n "$pr" ] || continue
+            number=$(jq -r '.number' <<< "$pr")
+            stale=false
+            if [ "$(jq '.labeled' <<< "$pr")" = true ]; then
+              bash .github/scripts/renovate-safety-stale.sh "$number" || continue
+              stale=true
+            fi
+            prs=$(jq -c --argjson number "$number" --argjson stale "$stale" '. + [{number: $number, stale: $stale}]' <<< "$prs")
+          done <<< "$list"
+          prs=$(jq -c --argjson requested "$PR_NUMBER" '[.[] | select($requested == 0 or .number == $requested)]' <<< "$prs")
           if [ "$PR_NUMBER" != 0 ] && [ "$prs" = '[]' ]; then
             echo "Renovate PR #$PR_NUMBER is not eligible for review" >&2
             exit 1
@@ -65,10 +84,23 @@ jobs:
       id-token: write
       issues: write
       pull-requests: write
-      actions: read
+      actions: write
     steps:
       - name: Checkout review instructions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Clear stale automated unsafe label
+        if: ${{ matrix.pr.stale }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ matrix.pr.number }}
+        run: |
+          if ! bash .github/scripts/renovate-safety-stale.sh "$PR_NUMBER"; then
+            echo 'The unsafe label now covers the current head or was added by a person; not reviewing' >&2
+            exit 1
+          fi
+          gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label renovate-unsafe
 
       - name: Install trusted review tools
         uses: jdx/mise-action@v4.3.0 # Verified immutable upstream tag
@@ -173,58 +205,29 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Repair verified schema annotations
+      - name: Checkout reviewed head for repair
+        # Fails if Renovate force-pushed away the reviewed SHA; the repair
+        # script then reports the changed head as blocked.
+        continue-on-error: true
+        if: ${{ steps.review.outputs.result != '' && fromJSON(steps.review.outputs.result || '{}').verdict == 'unsafe' && fromJSON(steps.review.outputs.result || '{}').repairable == true }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ fromJSON(steps.review.outputs.result || '{}').reviewed_sha }}
+          path: renovate-pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Repair stale values schema annotations
         id: repair
         if: ${{ steps.review.outputs.result != '' && fromJSON(steps.review.outputs.result || '{}').verdict == 'unsafe' && fromJSON(steps.review.outputs.result || '{}').repairable == true }}
         continue-on-error: true
-        uses: pullfrog/pullfrog@ed800018463e1b84e8e3377f662173aed1da98b0 # v0.1.95
-        with:
-          push: restricted
-          timeout: 30m
-          prompt: |
-            Implement a narrowly scoped repair for Renovate PR #${{ matrix.pr.number }}.
-            Select Build mode, NOT Review mode. You are a separate write-capable
-            run, NOT the read-only reviewer. First read AGENTS.md on this trusted
-            main checkout, then fetch the current PR and its full diff. The
-            read-only reviewer instructions are not your editing contract.
-            Independently verify release compatibility and schema drift;
-            do not trust the prior review's verdict without checking it.
-            If the head changed since the review's SHA
-            ${{ fromJSON(steps.review.outputs.result || '{}').reviewed_sha }}, stop
-            without editing.
-
-            The ONLY permitted changes are yaml-language-server values schema
-            annotation versions matching the Helm chart version in this PR.
-            Verify all affected files against official schema URLs. Do not
-            change workflow/CI code, secrets, PVCs, persistence, or the cluster.
-            If any other fix is needed or deployment safety is uncertain, stop.
-            Make changes only on this same-repository Renovate PR branch, run
-            targeted validation, and use the GitHub-signed commit_changes tool
-            with a conventional commit. Do not force-push, bypass signing,
-            merge, label, or edit any other PR. Re-fetch the remote head and
-            call set_output with status=committed ONLY if your changes landed.
-            Otherwise return status=blocked and the current PR head SHA.
-          output_schema: |
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["status", "head_sha"],
-              "properties": {
-                "status": { "type": "string", "enum": ["committed", "blocked"] },
-                "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
-              }
-            }
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ matrix.pr.number }}
+          PR_DIR: renovate-pr
+          REVIEWED_SHA: ${{ fromJSON(steps.review.outputs.result || '{}').reviewed_sha }}
+        run: bash .github/scripts/renovate-safety-repair.sh
 
       - name: Check repair changed only values schema annotations
         if: ${{ steps.repair.outputs.result != '' && fromJSON(steps.repair.outputs.result || '{}').status == 'committed' }}

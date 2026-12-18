@@ -30,6 +30,63 @@ defmodule ValidatorChecksTest do
     end)
   end
 
+  test "values schema fix updates only the stale annotation version" do
+    in_tmp_repo(fn repo ->
+      write_app(repo, "4.6.2")
+
+      write_file(repo, "apps/demo/values.yml", """
+      # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/app-template-4.6.2/charts/other/app-template/values.schema.json
+      image: app-template-4.6.2/
+      """)
+
+      git!(repo, ["add", "."])
+      git!(repo, ["commit", "-m", "base"])
+      base_ref = git_output!(repo, ["rev-parse", "HEAD"])
+
+      write_app(repo, "4.7.0")
+
+      {output, status} = run_script(repo, @values_script, base_ref: base_ref, args: ["--fix"])
+
+      assert status == 0, output
+
+      assert File.read!(Path.join(repo, "apps/demo/values.yml")) == """
+             # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/app-template-4.7.0/charts/other/app-template/values.schema.json
+             image: app-template-4.6.2/
+             """
+
+      assert {_, 0} = run_script(repo, @values_script, base_ref: base_ref)
+    end)
+  end
+
+  test "values schema fix refuses values files reached through a symlink" do
+    in_tmp_repo(fn repo ->
+      outside = Path.join(repo, "../outside-#{System.unique_integer([:positive])}.yml")
+
+      File.write!(outside, """
+      # yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/app-template-4.6.2/charts/other/app-template/values.schema.json
+      """)
+
+      try do
+        write_app(repo, "4.6.2")
+        File.mkdir_p!(Path.join(repo, "apps/demo"))
+        File.ln_s!(outside, Path.join(repo, "apps/demo/values.yml"))
+        git!(repo, ["add", "."])
+        git!(repo, ["commit", "-m", "base"])
+        base_ref = git_output!(repo, ["rev-parse", "HEAD"])
+        write_app(repo, "4.7.0")
+        before = File.read!(outside)
+
+        {output, status} = run_script(repo, @values_script, base_ref: base_ref, args: ["--fix"])
+
+        assert status != 0
+        assert output =~ "refusing to edit"
+        assert File.read!(outside) == before
+      after
+        File.rm(outside)
+      end
+    end)
+  end
+
   test "values schema check passes for unversioned CRD schemas" do
     in_tmp_repo(fn repo ->
       write_external_secrets_app(repo, "1.3.2")
@@ -206,7 +263,7 @@ defmodule ValidatorChecksTest do
         do: [{"PATH", "#{bin_path}:#{System.get_env("PATH")}"} | env],
         else: env
 
-    System.cmd(script, [], cd: repo, env: env, stderr_to_stdout: true)
+    System.cmd(script, opts[:args] || [], cd: repo, env: env, stderr_to_stdout: true)
   end
 
   defp git!(repo, args) do
