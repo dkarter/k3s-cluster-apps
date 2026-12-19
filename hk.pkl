@@ -11,8 +11,11 @@ steps {
     check = "hk validate --quiet"
   }
   ["arbitre"] {
-    glob = List(".github/workflows/*.yml", ".github/workflows/*.yaml")
-    check = new Command { argv = List("arbitre", "--profile", "correctness", "{{files}}") }
+    // .github/arbitre.yaml selects the default profile and the online checks.
+    glob = List(".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/dependabot.y*ml", "**/action.yml", "**/action.yaml")
+    batch = true
+    check = new Command { argv = List("arbitre", "{{files}}") }
+    fix = new Command { argv = List("arbitre", "--fix", "{{files}}") }
   }
   ["immutable-third-party-actions"] {
     glob = List(".github/workflows/*.yml", ".github/workflows/*.yaml")
