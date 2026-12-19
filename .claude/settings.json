@@ -40,7 +40,6 @@
       "Bash(kubectl logs:*)",
       "Bash(kubectl scale:*)",
       "Bash(kubectl wait:*)",
-      "Bash(lefthook:*)",
       "Bash(ls:*)",
       "Bash(mise install:*)",
       "Bash(mise list:*)",
