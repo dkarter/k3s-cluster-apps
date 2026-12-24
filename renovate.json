@@ -3,6 +3,7 @@
   "extends": [
     "config:recommended"
   ],
+  "prConcurrentLimit": 20,
   "kubernetes": {
     "managerFilePatterns": [
       "/\\.yml$/",
@@ -15,6 +16,18 @@
     ]
   },
   "packageRules": [
+    {
+      "matchDepNames": [
+        "tailscale-operator",
+        "metallb",
+        "cert-manager",
+        "external-secrets",
+        "cloudflare/cloudflared",
+        "ghcr.io/0xerr0r/blocky",
+        "ghcr.io/dockur/dnsmasq"
+      ],
+      "prPriority": 10
+    },
     {
       "matchManagers": ["mise"],
       "enabled": false

@@ -3,7 +3,7 @@ name: Renovate safety review
 
 on:
   schedule:
-    - cron: '0 12 * * 5'
+    - cron: '0 12 * * 5,6'
   workflow_dispatch:
     inputs:
       pr_number:

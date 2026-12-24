@@ -84,7 +84,8 @@ or publish raw logs without checking them for sensitive information.
    Commit and push after approval. Wait for ArgoCD and the next hourly run.
 6. Confirm the first PR has the expected bot author and verified commits, and
    passes CI. Manually dispatch `Renovate safety review` for that PR to verify
-   the identity migration; its normal Friday review schedule is unchanged.
+   the identity migration. Scheduled reviews run on Fridays and Saturdays at
+   12:00 UTC (6 a.m. CST or 7 a.m. CDT).
 
 This does not enable Renovate's own automerge. The existing independent review
 and CI gate remains responsible for automatic merges. The legacy
