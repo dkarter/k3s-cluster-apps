@@ -20,6 +20,9 @@
       "matchDepNames": [
         "tailscale-operator",
         "metallb",
+        "cert-manager",
+        "external-secrets",
+        "cloudflare/cloudflared",
         "ghcr.io/0xerr0r/blocky",
         "ghcr.io/dockur/dnsmasq"
       ],
