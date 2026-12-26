@@ -110,7 +110,7 @@ jobs:
 
       - name: Review update (read-only)
         id: review
-        uses: pullfrog/pullfrog@ed800018463e1b84e8e3377f662173aed1da98b0 # v0.1.95
+        uses: pullfrog/pullfrog@688120843bcb22ed96d190c407c781ca03b6a729 # v0.1.204
         with:
           push: disabled
           timeout: 45m
@@ -263,7 +263,7 @@ jobs:
         id: verify
         if: ${{ steps.repair.outputs.result != '' && fromJSON(steps.repair.outputs.result || '{}').status == 'committed' && success() }}
         continue-on-error: true
-        uses: pullfrog/pullfrog@ed800018463e1b84e8e3377f662173aed1da98b0 # v0.1.95
+        uses: pullfrog/pullfrog@688120843bcb22ed96d190c407c781ca03b6a729 # v0.1.204
         with:
           push: disabled
           timeout: 45m
