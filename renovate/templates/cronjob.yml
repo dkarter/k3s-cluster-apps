@@ -34,7 +34,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: renovate
-              image: ghcr.io/renovatebot/renovate:44.176.2
+              image: ghcr.io/renovatebot/renovate:44.264.1
               command: [node, /etc/renovate/runner.cjs]
               env:
                 - name: RENOVATE_APP_ID
