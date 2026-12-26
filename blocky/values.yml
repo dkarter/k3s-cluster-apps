@@ -82,7 +82,7 @@ controllers:
       app:
         image:
           repository: gabrielduartem/blocky-ui
-          tag: 2.2.0
+          tag: 2.4.0
           pullPolicy: IfNotPresent
 
         env:
