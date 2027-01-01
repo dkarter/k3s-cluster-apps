@@ -18,7 +18,7 @@ controllers:
           pullPolicy: IfNotPresent
 
         env:
-          # Global notification URL: json://changedetection-apprise:8000/notify/
+          # Global notification URL: json://changedetection-apprise:8000/notify/?:message=body
           ALLOW_IANA_PRIVATE_HOSTS: changedetection-apprise
           BASE_URL: *app_url
           PLAYWRIGHT_DRIVER_URL: 'wss://playwright.k3s.pro/?stealth=1&--disable-web-security=true'
