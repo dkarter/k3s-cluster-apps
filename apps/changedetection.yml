@@ -9,9 +9,9 @@ spec:
     namespace: changedetection
 
   sources:
-    # - path: changedetection/templates
-    #   repoURL: 'https://github.com/dkarter/k3s-cluster-apps.git'
-    #   targetRevision: HEAD
+    - path: changedetection/templates
+      repoURL: 'https://github.com/dkarter/k3s-cluster-apps.git'
+      targetRevision: HEAD
     - repoURL: 'https://github.com/dkarter/k3s-cluster-apps.git'
       targetRevision: HEAD
       ref: values

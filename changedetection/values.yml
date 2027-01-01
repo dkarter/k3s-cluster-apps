@@ -18,6 +18,8 @@ controllers:
           pullPolicy: IfNotPresent
 
         env:
+          # Global notification URL: json://changedetection-apprise:8000/notify/
+          ALLOW_IANA_PRIVATE_HOSTS: changedetection-apprise
           BASE_URL: *app_url
           PLAYWRIGHT_DRIVER_URL: 'wss://playwright.k3s.pro/?stealth=1&--disable-web-security=true'
 
@@ -34,6 +36,30 @@ controllers:
               timeoutSeconds: 2
               failureThreshold: 5
           readiness: *probes
+
+  apprise:
+    containers:
+      api:
+        image:
+          repository: caronc/apprise
+          tag: 2.5.0
+        env:
+          APPRISE_STATEFUL_MODE: disabled
+          APPRISE_ALLOW_SERVICES: tgram
+          APPRISE_CONFIG_LOCK: 'yes'
+          APPRISE_ALLOW_TEMPLATES: 'no'
+          APPRISE_STATELESS_URLS:
+            valueFrom:
+              secretKeyRef:
+                name: apprise-telegram
+                key: urls
+        probes:
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              tcpSocket:
+                port: 8000
 
   playwright-chrome:
     strategy: Recreate
@@ -72,6 +98,12 @@ persistence:
           - path: /datastore
 
 service:
+  apprise:
+    controller: apprise
+    ports:
+      http:
+        port: 8000
+
   app:
     controller: main
     ports:

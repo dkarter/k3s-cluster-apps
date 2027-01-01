@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/v1.31.4-standalone-strict/networkpolicy-networking-v1.json
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: apprise
+  namespace: changedetection
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: changedetection
+      app.kubernetes.io/controller: apprise
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: changedetection
+              app.kubernetes.io/controller: main
+      ports:
+        - protocol: TCP
+          port: 8000
