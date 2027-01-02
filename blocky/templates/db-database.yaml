@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://homelab-schemas-epg.pages.dev/postgresql.cnpg.io/database_v1.json
+# Blocky's query log needs TimescaleDB in the app database. The cluster's
+# postInitSQL only installs it in the postgres database.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: blocky-db-app
+  namespace: blocky
+spec:
+  cluster:
+    name: blocky-db
+  name: app
+  owner: app
+  extensions:
+    - name: timescaledb
+      # The image's control file defaults to a version it has no scripts for.
+      version: 2.19.3
