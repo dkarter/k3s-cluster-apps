@@ -19,7 +19,7 @@ controllers:
       app:
         image:
           repository: nextcloud
-          tag: 34.0.4
+          tag: 34.0.7
           pullPolicy: IfNotPresent
 
         env:
